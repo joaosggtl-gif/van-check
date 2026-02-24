@@ -75,6 +75,9 @@ async function loadInspection() {
                 <button class="btn" onclick="downloadReport()">Download PDF Report</button>
             `;
         }
+        if (inspectionData.status === 'completed' || inspectionData.status === 'failed') {
+            actions += `<button class="btn btn-danger" onclick="redoInspection()">Redo Inspection</button>`;
+        }
         document.getElementById('action-buttons').innerHTML = actions;
 
         loadImages();
@@ -153,6 +156,23 @@ async function runComparison() {
         loadInspection();
     } catch (e) {
         alert('Error starting comparison');
+    }
+}
+
+async function redoInspection() {
+    if (!confirm('Are you sure you want to redo this inspection? All damage results and annotated images will be deleted.')) {
+        return;
+    }
+    try {
+        const resp = await fetch(`/api/v1/inspections/${inspectionId}/redo`, { method: 'POST' });
+        if (!resp.ok) {
+            const err = await resp.json();
+            alert(err.detail || 'Failed to redo inspection');
+            return;
+        }
+        loadInspection();
+    } catch (e) {
+        alert('Error redoing inspection');
     }
 }
 
