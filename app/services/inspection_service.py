@@ -1,3 +1,6 @@
+import shutil
+from pathlib import Path
+
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -5,6 +8,8 @@ from app.models.damage import Damage
 from app.models.image import Image
 from app.models.inspection import Inspection
 from app.schemas.inspection import InspectionCreate
+
+DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 
 
 def create_inspection(db: Session, vehicle_id: int, data: InspectionCreate) -> Inspection:
@@ -48,6 +53,33 @@ def update_inspection_status(db: Session, inspection_id: int, status: str) -> In
     if not inspection:
         return None
     inspection.status = status
+    db.commit()
+    db.refresh(inspection)
+    return inspection
+
+
+def redo_inspection(db: Session, inspection_id: int) -> Inspection:
+    inspection = get_inspection(db, inspection_id)
+    if not inspection:
+        raise ValueError("Inspection not found")
+    if inspection.status not in ("completed", "failed"):
+        raise ValueError("Can only redo completed or failed inspections")
+
+    # Delete all damage records
+    db.query(Damage).filter(Damage.inspection_id == inspection_id).delete()
+
+    # Clear annotated_path on all images
+    db.query(Image).filter(Image.inspection_id == inspection_id).update(
+        {"annotated_path": None}
+    )
+
+    # Delete annotated image files from disk
+    annotated_dir = DATA_DIR / "annotated" / str(inspection_id)
+    if annotated_dir.exists():
+        shutil.rmtree(annotated_dir)
+
+    # Reset status
+    inspection.status = "pending"
     db.commit()
     db.refresh(inspection)
     return inspection

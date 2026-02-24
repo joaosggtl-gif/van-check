@@ -42,6 +42,20 @@ def trigger_comparison(
     return {"detail": "Comparison started", "inspection_id": inspection_id}
 
 
+@router.post("/inspections/{inspection_id}/redo")
+def redo_inspection(inspection_id: int, db: Session = Depends(get_db)):
+    inspection = inspection_service.get_inspection(db, inspection_id)
+    if not inspection:
+        raise HTTPException(status_code=404, detail="Inspection not found")
+    if inspection.status not in ("completed", "failed"):
+        raise HTTPException(
+            status_code=409,
+            detail="Can only redo completed or failed inspections",
+        )
+    inspection_service.redo_inspection(db, inspection_id)
+    return {"detail": "Inspection reset to pending", "inspection_id": inspection_id}
+
+
 @router.get("/inspections/{inspection_id}/results", response_model=ComparisonResult)
 def get_comparison_results(inspection_id: int, db: Session = Depends(get_db)):
     inspection = inspection_service.get_inspection(db, inspection_id)
