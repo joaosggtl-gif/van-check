@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+
+{% block title %}Comparison Results - Van Check{% endblock %}
+
+{% block content %}
+<div class="comparison-page">
+    <div id="back-link"></div>
+
+    <h1>Comparison Results</h1>
+
+    <div class="stats-grid" id="comparison-stats">
+        <div class="stat-card">
+            <h3>Total Damages</h3>
+            <p class="stat-number" id="total-damages">-</p>
+        </div>
+        <div class="stat-card accent">
+            <h3>New Damages</h3>
+            <p class="stat-number" id="new-damages">-</p>
+        </div>
+        <div class="stat-card">
+            <h3>Existing Damages</h3>
+            <p class="stat-number" id="existing-damages">-</p>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>Annotated Images</h2>
+        <p class="legend">
+            <span class="legend-item"><span class="legend-color new"></span> New Damage</span>
+            <span class="legend-item"><span class="legend-color existing"></span> Existing Damage</span>
+        </p>
+        <div class="annotated-grid" id="annotated-grid">
+            <p class="loading">Loading...</p>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>Damage Details</h2>
+        <div id="damage-details"></div>
+    </div>
+
+    <div class="section">
+        <h2>Report</h2>
+        <button class="btn btn-primary" onclick="downloadReport()">Download PDF Report</button>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const inspectionId = {{ inspection_id }};
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadResults();
+});
+
+async function loadResults() {
+    try {
+        const resp = await fetch(`/api/v1/inspections/${inspectionId}/results`);
+        const data = await resp.json();
+
+        document.getElementById('back-link').innerHTML =
+            `<a href="/inspections/${inspectionId}/view" class="back-link">&larr; Back to Inspection</a>`;
+
+        document.getElementById('total-damages').textContent = data.total_damages;
+        document.getElementById('new-damages').textContent = data.new_damages;
+        document.getElementById('existing-damages').textContent = data.existing_damages;
+
+        const grid = document.getElementById('annotated-grid');
+        if (data.annotated_images.length > 0) {
+            grid.innerHTML = data.annotated_images.map(path => `
+                <div class="annotated-card">
+                    <img src="/${path}" alt="Annotated image" onerror="this.parentElement.style.display='none'">
+                </div>
+            `).join('');
+        } else {
+            grid.innerHTML = '<p class="empty">No annotated images available.</p>';
+        }
+
+        const details = document.getElementById('damage-details');
+        if (data.damages.length === 0) {
+            details.innerHTML = '<p class="empty">No damages detected.</p>';
+            return;
+        }
+
+        details.innerHTML = `
+            <table class="damage-table">
+                <thead>
+                    <tr>
+                        <th>#</th><th>Type</th><th>Severity</th><th>New?</th>
+                        <th>Confidence</th><th>Location</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${data.damages.map((d, i) => `
+                        <tr class="${d.is_new ? 'new-damage' : ''}">
+                            <td>${i + 1}</td>
+                            <td>${d.damage_type}</td>
+                            <td><span class="severity severity-${d.severity}">${d.severity}</span></td>
+                            <td>${d.is_new ? '<strong>YES</strong>' : 'No'}</td>
+                            <td>${(d.confidence * 100).toFixed(0)}%</td>
+                            <td>${d.location_description}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
+    } catch (e) {
+        console.error('Failed to load results:', e);
+    }
+}
+
+async function downloadReport() {
+    window.open(`/api/v1/inspections/${inspectionId}/report/download`, '_blank');
+}
+</script>
+{% endblock %}

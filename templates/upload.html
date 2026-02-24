@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+
+{% block title %}Upload Photos - Van Check{% endblock %}
+
+{% block content %}
+<div class="upload-page">
+    <a href="/vehicles/{{ vehicle_id }}" class="back-link">&larr; Back to Vehicle</a>
+
+    <h1>Upload Inspection Photos</h1>
+    <p class="subtitle">Upload photos from different angles of the vehicle.</p>
+
+    <div class="upload-zones" id="upload-zones">
+        <div class="upload-zone" data-angle="front">
+            <div class="zone-content">
+                <div class="zone-icon">&#128247;</div>
+                <h3>Front</h3>
+                <p>Drag & drop or click to upload</p>
+                <input type="file" accept="image/*" class="file-input" onchange="handleFileSelect(this, 'front')">
+            </div>
+            <div class="zone-preview"></div>
+        </div>
+        <div class="upload-zone" data-angle="rear">
+            <div class="zone-content">
+                <div class="zone-icon">&#128247;</div>
+                <h3>Rear</h3>
+                <p>Drag & drop or click to upload</p>
+                <input type="file" accept="image/*" class="file-input" onchange="handleFileSelect(this, 'rear')">
+            </div>
+            <div class="zone-preview"></div>
+        </div>
+        <div class="upload-zone" data-angle="left">
+            <div class="zone-content">
+                <div class="zone-icon">&#128247;</div>
+                <h3>Left Side</h3>
+                <p>Drag & drop or click to upload</p>
+                <input type="file" accept="image/*" class="file-input" onchange="handleFileSelect(this, 'left')">
+            </div>
+            <div class="zone-preview"></div>
+        </div>
+        <div class="upload-zone" data-angle="right">
+            <div class="zone-content">
+                <div class="zone-icon">&#128247;</div>
+                <h3>Right Side</h3>
+                <p>Drag & drop or click to upload</p>
+                <input type="file" accept="image/*" class="file-input" onchange="handleFileSelect(this, 'right')">
+            </div>
+            <div class="zone-preview"></div>
+        </div>
+    </div>
+
+    <div class="upload-actions">
+        <button class="btn btn-primary btn-lg" id="upload-btn" onclick="uploadAll()" disabled>
+            Upload All Photos
+        </button>
+        <div class="progress-bar" id="progress-bar" style="display:none">
+            <div class="progress-fill" id="progress-fill"></div>
+        </div>
+        <p id="upload-status"></p>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const vehicleId = {{ vehicle_id }};
+const params = new URLSearchParams(window.location.search);
+let inspectionId = params.get('inspection_id');
+const pendingFiles = {};
+
+document.addEventListener('DOMContentLoaded', () => {
+    initDragDrop();
+});
+
+function initDragDrop() {
+    document.querySelectorAll('.upload-zone').forEach(zone => {
+        zone.addEventListener('click', () => {
+            zone.querySelector('.file-input').click();
+        });
+        zone.addEventListener('dragover', e => {
+            e.preventDefault();
+            zone.classList.add('dragover');
+        });
+        zone.addEventListener('dragleave', () => {
+            zone.classList.remove('dragover');
+        });
+        zone.addEventListener('drop', e => {
+            e.preventDefault();
+            zone.classList.remove('dragover');
+            const angle = zone.dataset.angle;
+            if (e.dataTransfer.files.length > 0) {
+                setFile(zone, angle, e.dataTransfer.files[0]);
+            }
+        });
+    });
+}
+
+function handleFileSelect(input, angle) {
+    const zone = input.closest('.upload-zone');
+    if (input.files.length > 0) {
+        setFile(zone, angle, input.files[0]);
+    }
+}
+
+function setFile(zone, angle, file) {
+    pendingFiles[angle] = file;
+    const preview = zone.querySelector('.zone-preview');
+    const reader = new FileReader();
+    reader.onload = e => {
+        preview.innerHTML = `<img src="${e.target.result}" alt="${angle}">`;
+        zone.classList.add('has-file');
+    };
+    reader.readAsDataURL(file);
+    updateUploadBtn();
+}
+
+function updateUploadBtn() {
+    const btn = document.getElementById('upload-btn');
+    const count = Object.keys(pendingFiles).length;
+    btn.disabled = count === 0;
+    btn.textContent = `Upload ${count} Photo${count !== 1 ? 's' : ''}`;
+}
+
+async function uploadAll() {
+    const btn = document.getElementById('upload-btn');
+    const status = document.getElementById('upload-status');
+    const progressBar = document.getElementById('progress-bar');
+    const progressFill = document.getElementById('progress-fill');
+
+    btn.disabled = true;
+    btn.textContent = 'Uploading...';
+    progressBar.style.display = 'block';
+
+    try {
+        if (!inspectionId) {
+            const resp = await fetch(`/api/v1/vehicles/${vehicleId}/inspections`, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ inspector_name: '', notes: '' }),
+            });
+            const inspection = await resp.json();
+            inspectionId = inspection.id;
+        }
+
+        const formData = new FormData();
+        const angles = [];
+        for (const [angle, file] of Object.entries(pendingFiles)) {
+            formData.append('files', file);
+            angles.push(angle);
+        }
+
+        const resp = await fetch(
+            `/api/v1/inspections/${inspectionId}/upload?angles=${angles.join(',')}`,
+            { method: 'POST', body: formData }
+        );
+
+        if (!resp.ok) {
+            const err = await resp.json();
+            throw new Error(err.detail || 'Upload failed');
+        }
+
+        progressFill.style.width = '100%';
+        status.innerHTML = `Photos uploaded. <a href="/inspections/${inspectionId}/view">View Inspection</a>`;
+        btn.textContent = 'Uploaded';
+    } catch (e) {
+        status.textContent = `Error: ${e.message}`;
+        btn.disabled = false;
+        btn.textContent = 'Retry Upload';
+    }
+}
+</script>
+{% endblock %}

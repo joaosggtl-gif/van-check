@@ -1,0 +1,163 @@
+{% extends "base.html" %}
+
+{% block title %}Inspection Detail - Van Check{% endblock %}
+
+{% block content %}
+<div class="detail-page">
+    <div id="back-link"></div>
+
+    <div id="inspection-header">
+        <h1>Inspection #{{ inspection_id }}</h1>
+    </div>
+
+    <div class="section">
+        <div class="section-header">
+            <h2>Images</h2>
+        </div>
+        <div class="image-grid" id="image-grid">
+            <p class="loading">Loading images...</p>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>Actions</h2>
+        <div class="action-buttons" id="action-buttons">
+        </div>
+    </div>
+
+    <div class="section" id="damages-section" style="display:none">
+        <h2>Detected Damages</h2>
+        <div id="damages-list"></div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const inspectionId = {{ inspection_id }};
+let inspectionData = null;
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadInspection();
+});
+
+async function loadInspection() {
+    try {
+        const resp = await fetch(`/api/v1/inspections/${inspectionId}`);
+        inspectionData = await resp.json();
+
+        document.getElementById('back-link').innerHTML =
+            `<a href="/vehicles/${inspectionData.vehicle_id}" class="back-link">&larr; Back to Vehicle</a>`;
+
+        document.getElementById('inspection-header').innerHTML = `
+            <h1>Inspection #${inspectionData.id}</h1>
+            <div class="inspection-meta">
+                <span class="badge badge-${inspectionData.status}">${inspectionData.status}</span>
+                <span class="meta">Inspector: ${inspectionData.inspector_name || 'N/A'}</span>
+                <span class="meta">${new Date(inspectionData.created_at).toLocaleString()}</span>
+                <span class="meta">${inspectionData.image_count} images</span>
+            </div>
+        `;
+
+        let actions = `
+            <a href="/upload/${inspectionData.vehicle_id}?inspection_id=${inspectionId}" class="btn">Upload More Photos</a>
+        `;
+        if (inspectionData.image_count > 0 && inspectionData.status !== 'processing') {
+            actions += `<button class="btn btn-primary" onclick="runComparison()">Run Damage Detection</button>`;
+        }
+        if (inspectionData.status === 'processing') {
+            actions += `<button class="btn" disabled>Processing...</button>`;
+            setTimeout(loadInspection, 3000);
+        }
+        if (inspectionData.status === 'completed') {
+            actions += `
+                <a href="/inspections/${inspectionId}/comparison" class="btn btn-primary">View Results</a>
+                <button class="btn" onclick="downloadReport()">Download PDF Report</button>
+            `;
+        }
+        document.getElementById('action-buttons').innerHTML = actions;
+
+        loadImages();
+        if (inspectionData.damage_count > 0) {
+            loadDamages();
+        }
+    } catch (e) {
+        console.error('Failed to load inspection:', e);
+    }
+}
+
+async function loadImages() {
+    try {
+        const resp = await fetch(`/api/v1/inspections/${inspectionId}/results`);
+        const data = await resp.json();
+
+        const grid = document.getElementById('image-grid');
+        if (data.annotated_images && data.annotated_images.length > 0) {
+            grid.innerHTML = data.annotated_images.map(path => `
+                <div class="image-card">
+                    <img src="/${path}" alt="Annotated" onerror="this.style.display='none'">
+                </div>
+            `).join('');
+        } else {
+            grid.innerHTML = '<p class="empty">No annotated images available yet. Run damage detection first.</p>';
+        }
+    } catch (e) {
+        document.getElementById('image-grid').innerHTML = '<p class="empty">Upload photos and run damage detection to see results.</p>';
+    }
+}
+
+async function loadDamages() {
+    try {
+        const resp = await fetch(`/api/v1/inspections/${inspectionId}/results`);
+        const data = await resp.json();
+
+        if (data.damages.length === 0) return;
+
+        const section = document.getElementById('damages-section');
+        section.style.display = 'block';
+
+        document.getElementById('damages-list').innerHTML = `
+            <table class="damage-table">
+                <thead>
+                    <tr>
+                        <th>Type</th><th>Severity</th><th>New?</th>
+                        <th>Confidence</th><th>Location</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${data.damages.map(d => `
+                        <tr class="${d.is_new ? 'new-damage' : ''}">
+                            <td>${d.damage_type}</td>
+                            <td><span class="severity severity-${d.severity}">${d.severity}</span></td>
+                            <td>${d.is_new ? '<strong>YES</strong>' : 'No'}</td>
+                            <td>${(d.confidence * 100).toFixed(0)}%</td>
+                            <td>${d.location_description}</td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        `;
+    } catch (e) {
+        console.error('Failed to load damages:', e);
+    }
+}
+
+async function runComparison() {
+    try {
+        const resp = await fetch(`/api/v1/inspections/${inspectionId}/compare`, { method: 'POST' });
+        if (!resp.ok) {
+            const err = await resp.json();
+            alert(err.detail || 'Failed to start comparison');
+            return;
+        }
+        loadInspection();
+    } catch (e) {
+        alert('Error starting comparison');
+    }
+}
+
+async function downloadReport() {
+    window.open(`/api/v1/inspections/${inspectionId}/report/download`, '_blank');
+}
+</script>
+{% endblock %}

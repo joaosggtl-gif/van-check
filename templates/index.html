@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard - Van Check{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <h1>Dashboard</h1>
+
+    <div class="stats-grid" id="stats-grid">
+        <div class="stat-card">
+            <h3>Total Vehicles</h3>
+            <p class="stat-number" id="stat-vehicles">-</p>
+        </div>
+        <div class="stat-card">
+            <h3>Total Inspections</h3>
+            <p class="stat-number" id="stat-inspections">-</p>
+        </div>
+        <div class="stat-card">
+            <h3>Total Damages</h3>
+            <p class="stat-number" id="stat-damages">-</p>
+        </div>
+        <div class="stat-card accent">
+            <h3>New Damages (30d)</h3>
+            <p class="stat-number" id="stat-new-damages">-</p>
+        </div>
+    </div>
+
+    <div class="section">
+        <div class="section-header">
+            <h2>Vehicles</h2>
+            <button class="btn btn-primary" onclick="showAddVehicleModal()">Add Vehicle</button>
+        </div>
+        <div class="vehicle-list" id="vehicle-list">
+            <p class="loading">Loading vehicles...</p>
+        </div>
+    </div>
+
+    <div class="section">
+        <h2>Recent Inspections</h2>
+        <div class="inspection-list" id="recent-inspections">
+            <p class="loading">Loading...</p>
+        </div>
+    </div>
+</div>
+
+<!-- Add Vehicle Modal -->
+<div class="modal" id="add-vehicle-modal">
+    <div class="modal-content">
+        <div class="modal-header">
+            <h3>Add Vehicle</h3>
+            <button class="modal-close" onclick="closeModal('add-vehicle-modal')">&times;</button>
+        </div>
+        <form id="add-vehicle-form" onsubmit="addVehicle(event)">
+            <div class="form-group">
+                <label for="v-name">Name</label>
+                <input type="text" id="v-name" name="name" required placeholder="e.g. Van #1">
+            </div>
+            <div class="form-group">
+                <label for="v-plate">Plate Number</label>
+                <input type="text" id="v-plate" name="plate_number" required placeholder="e.g. ABC-1234">
+            </div>
+            <div class="form-row">
+                <div class="form-group">
+                    <label for="v-make">Make</label>
+                    <input type="text" id="v-make" name="make" placeholder="e.g. Ford">
+                </div>
+                <div class="form-group">
+                    <label for="v-model">Model</label>
+                    <input type="text" id="v-model" name="model" placeholder="e.g. Transit">
+                </div>
+                <div class="form-group">
+                    <label for="v-year">Year</label>
+                    <input type="number" id="v-year" name="year" placeholder="e.g. 2023">
+                </div>
+            </div>
+            <button type="submit" class="btn btn-primary">Add Vehicle</button>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    loadDashboard();
+    loadVehicles();
+});
+
+async function loadDashboard() {
+    try {
+        const resp = await fetch('/api/v1/dashboard/stats');
+        const data = await resp.json();
+        document.getElementById('stat-vehicles').textContent = data.total_vehicles;
+        document.getElementById('stat-inspections').textContent = data.total_inspections;
+        document.getElementById('stat-damages').textContent = data.total_damages;
+        document.getElementById('stat-new-damages').textContent = data.new_damages_last_30_days;
+
+        const list = document.getElementById('recent-inspections');
+        if (data.recent_inspections.length === 0) {
+            list.innerHTML = '<p class="empty">No inspections yet</p>';
+            return;
+        }
+        list.innerHTML = data.recent_inspections.map(i => `
+            <div class="card" onclick="window.location='/inspections/${i.id}/view'">
+                <div class="card-body">
+                    <strong>${i.vehicle_name}</strong>
+                    <span class="badge badge-${i.status}">${i.status}</span>
+                    <span class="meta">${new Date(i.date).toLocaleDateString()}</span>
+                    <span class="meta">${i.damage_count} damages</span>
+                </div>
+            </div>
+        `).join('');
+    } catch (e) {
+        console.error('Failed to load dashboard:', e);
+    }
+}
+
+async function loadVehicles() {
+    try {
+        const resp = await fetch('/api/v1/vehicles');
+        const vehicles = await resp.json();
+        const list = document.getElementById('vehicle-list');
+        if (vehicles.length === 0) {
+            list.innerHTML = '<p class="empty">No vehicles registered. Add one to get started.</p>';
+            return;
+        }
+        list.innerHTML = vehicles.map(v => `
+            <div class="card" onclick="window.location='/vehicles/${v.id}'">
+                <div class="card-body">
+                    <strong>${v.name}</strong>
+                    <span class="plate">${v.plate_number}</span>
+                    <span class="meta">${v.make} ${v.model} ${v.year || ''}</span>
+                    <span class="badge">${v.inspection_count} inspections</span>
+                </div>
+            </div>
+        `).join('');
+    } catch (e) {
+        console.error('Failed to load vehicles:', e);
+    }
+}
+
+function showAddVehicleModal() {
+    document.getElementById('add-vehicle-modal').classList.add('active');
+}
+
+async function addVehicle(e) {
+    e.preventDefault();
+    const form = e.target;
+    const data = {
+        name: form.name.value,
+        plate_number: form.plate_number.value,
+        make: form.make.value,
+        model: form.model.value,
+        year: form.year.value ? parseInt(form.year.value) : null,
+    };
+    try {
+        const resp = await fetch('/api/v1/vehicles', {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(data),
+        });
+        if (!resp.ok) {
+            const err = await resp.json();
+            alert(err.detail || 'Failed to add vehicle');
+            return;
+        }
+        closeModal('add-vehicle-modal');
+        form.reset();
+        loadVehicles();
+        loadDashboard();
+    } catch (e) {
+        alert('Error adding vehicle');
+    }
+}
+</script>
+{% endblock %}

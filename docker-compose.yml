@@ -1,0 +1,12 @@
+services:
+  web:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/app/data
+      - ./model:/app/model
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=sqlite:///data/db/van_check.db
